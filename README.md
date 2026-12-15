@@ -13,7 +13,7 @@ O caderno da disciplina fica em [`docs/`](docs/README.md): linha do tempo, notas
 | 1 | Estruturas matemáticas e tensores | Reinaldo e Heyder | [`topic01_tensors/`](topic01_tensors/) | implementado |
 | 2 | Cálculo variacional e princípio da mínima ação | Reinaldo | [`topic02_variational/`](topic02_variational/) | implementado e [revisado](docs/atividades/topico02_revisao.md); falta reescrever 1.6, 2.7 e 3.7 com as próprias palavras antes de entregar |
 | 3 a 6 | Análise complexa e funcional, sistemas dinâmicos, perturbação (KAM), grupos de Lie | Heyder | – | aulas ainda não houve |
-| 7 | EDPs não lineares e formação de padrões ("Topic 3" nos emails) | Reinaldo | – | a fazer (falta o enunciado) |
+| 7 | EDPs não lineares e formação de padrões ("Topic 3" nos emails) | Reinaldo | – | a fazer (falta o enunciado); o CML deste tópico é o sistema do projeto final |
 | 8 | Física matemática de plasmas (abertura em 27/11) | Reinaldo | – | a fazer |
 
 A numeração segue a ementa. A situação indica o que está no repositório, não o que já foi entregue.
@@ -24,7 +24,7 @@ A numeração segue a ementa. A situação indica o que está no repositório, n
 |---|---|---|
 | Presença | 10% | |
 | Hands-On | 40% | 8 atividades individuais, 5% cada, uma por tópico |
-| Projeto individual | 50% | relatório de 5 a 8 páginas, material computacional e apresentação em **14/12/2026**; tema ainda não escolhido |
+| Projeto individual | 50% | relatório de 5 a 8 páginas, material computacional e apresentação em **16/12/2026**; tema: RQ8, SHAP/LIME contra um oráculo exato em uma rede de mapas acoplados, em [`projeto_final_rq8/`](projeto_final_rq8/README.md) (página interativa em [`docs/rq8/`](docs/rq8/index.html)) |
 
 ## Estrutura
 
