@@ -1,6 +1,6 @@
 # CAP-422: Física Matemática Computacional (INPE)
 
-Mathematical Physics: A Modern and Computational Approach, com os professores Reinaldo Rosa e Heyder Hey. Hands-On com Python e SymPy, rodando 100% local no VS Code (sem Colab).
+Mathematical Physics: A Modern and Computational Approach, com os professores Reinaldo Rosa e Heyder Hey. Hands-On com Python e SymPy, desenvolvidos no VS Code, com versões para o Google Colab em [`colab/`](colab/).
 
 ## Anotações e teoria
 
@@ -35,6 +35,8 @@ topic02_variational/   Tópico 2: três scripts, notebooks e figuras
 cap422/                código reaproveitável entre os tópicos
 tests/                 testes do pacote cap422
 tools/py_to_ipynb.py   converte scripts "# %%" em notebooks
+colab/                 notebooks autônomos para o Google Colab (gerados)
+tools/gerar_colab.py   gera colab/ a partir dos notebooks e de cap422/
 ```
 
 | Módulo de `cap422/` | Conteúdo | Usado em |
@@ -43,6 +45,16 @@ tools/py_to_ipynb.py   converte scripts "# %%" em notebooks
 | `plots.py` | gráficos de E e J, elipse, polar, desvio | Tópico 1 |
 | `variational.py` | ação, Euler-Lagrange, atrito de Rayleigh | Tópico 2 |
 | `dynamics.py` | integração, energia, período do pêndulo | Tópico 2 |
+
+## Google Colab
+
+Cada notebook de atividade em [`colab/`](colab/) já leva as funções de `cap422/` que usa, então roda sozinho (o de notas, só com texto e figuras, vem de [`docs/atividades/`](docs/atividades/)): em [colab.research.google.com](https://colab.research.google.com), use **Arquivo → Fazer upload do notebook** e depois **Ambiente de execução → Executar tudo**.
+
+Não edite esses arquivos à mão. Altere o notebook ou o módulo de origem e gere de novo (os arquivos saem sem saídas):
+
+```powershell
+.\.venv\Scripts\python.exe tools/gerar_colab.py
+```
 
 ## Como começar
 
