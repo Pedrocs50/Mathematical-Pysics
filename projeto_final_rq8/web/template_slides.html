@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quando a IA explica a física · RQ8 · CAP-422</title>
+<style>
+/* apresentação em slides (1280x720, escalada para a janela). Azul = oráculo (a física), laranja = SHAP (o modelo). Sem dependência de rede. */
+:root{--bg:#eef1f5;--panel:#fff;--ink:#0f1c2e;--mute:#566a82;--line:#d3dbe6;--oracle:#1f4fd8;--shap:#df5a2c;--ok:#17805a;--bad:#c4372c;
+--serif:Georgia,'Times New Roman',serif;--sans:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;--mono:Consolas,'Cascadia Mono',ui-monospace,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0c1522;color:var(--ink);font:400 21px/1.4 var(--sans)}
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:center center;background:var(--bg);overflow:hidden}
+.slide{position:absolute;inset:0;padding:40px 64px 58px;display:none}
+.slide.active{display:block}
+h1,h2,h3{font-family:var(--serif);font-weight:400;margin:0;text-wrap:balance}
+h2{font-size:42px;line-height:1.08;margin:4px 0 16px}
+h3{font-size:25px;line-height:1.15;margin:0 0 6px}
+p{margin:0 0 10px}
+em{color:var(--shap)}
+b{font-weight:600}
+.k{font:500 14px var(--mono);color:var(--mute);letter-spacing:.09em;text-transform:uppercase}
+.foot{position:absolute;left:64px;right:64px;bottom:16px;display:flex;justify-content:space-between;font:500 13px var(--mono);color:var(--mute)}
+.note{font:400 15px/1.45 var(--mono);color:var(--mute)}
+.mono{font-family:var(--mono)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px}
+.eq{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 18px;text-align:center;font:italic 28px/1.35 Cambria,'Cambria Math',Georgia,serif}
+.eq.sm{font-size:23px}
+.eq .u{font-style:normal}
+.cols{display:grid;gap:34px;align-items:start}
+.c2{grid-template-columns:1fr 1fr}
+.big{font:500 44px/1 var(--mono);letter-spacing:-.02em}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font:500 15px var(--mono);margin-top:8px}
+.sw{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+ul{margin:6px 0 0;padding-left:22px}li{margin-bottom:7px}
+button{font:500 15px var(--mono);background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--oracle)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--oracle);outline-offset:2px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+svg text{font-family:var(--mono);fill:var(--ink)}
+
+/* abertura */
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:44px;align-items:center;height:100%}
+.hero h1{font-size:62px;line-height:1.02;letter-spacing:-.01em;margin:12px 0 18px}
+.hero h1 em{font-style:italic}
+.lede{font-size:21px;max-width:30em}
+.by{font:400 17px/1.5 var(--sans);color:var(--mute);margin-top:22px}
+.by b{color:var(--ink)}
+.lab{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.lab canvas{width:100%;aspect-ratio:1/1;max-height:300px;display:block;image-rendering:pixelated;border-radius:4px;background:#000;margin:0 auto}
+.ctl{display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center;margin-top:10px;font:500 15px var(--mono)}
+.ctl input[type=range]{width:100%;accent-color:var(--oracle)}
+.ctl output{min-width:3.4em;text-align:right}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.presets button{padding:5px 9px;font-size:13.5px}
+.read{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 14px;margin-top:10px;font:400 12.5px/1.35 var(--mono);color:var(--mute)}
+.read b{display:block;color:var(--ink);font-weight:500;font-size:15px}
+
+/* cadeia */
+.chain{display:flex;flex-wrap:nowrap;gap:0;margin:20px 0 0;padding:0;list-style:none;align-items:stretch}
+.chain li{flex:1;border:1px solid var(--line);background:var(--panel);padding:12px 10px;text-align:center;font:500 16px/1.25 var(--mono);position:relative}
+.chain li+li{margin-left:22px}
+.chain li+li::before{content:"\2192";position:absolute;left:-21px;top:50%;transform:translateY(-52%);color:var(--mute);font-size:20px}
+.chain li:last-child{border-style:dashed}
+.chain li.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* metodologia */
+.pipe{display:grid;grid-template-columns:repeat(5,1fr);gap:22px;margin-top:6px}
+.step{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--oracle);border-radius:6px;padding:16px 14px 14px;font-size:18.5px;line-height:1.38;position:relative}
+.step+.step::before{content:"\2192";position:absolute;left:-19px;top:46px;color:var(--mute);font-size:20px}
+.step .n{font:600 13px var(--mono);color:var(--oracle)}
+.step h3{font-size:25px;margin:2px 0 8px}
+.step .d{font:400 15.5px/1.4 var(--mono);color:var(--mute);margin-top:10px}
+.tl{display:flex;height:72px;margin-top:8px;border-radius:5px;overflow:hidden;font:500 15px/1.15 var(--mono);color:#fff}
+.tl div{display:flex;align-items:center;justify-content:center;text-align:center;padding:0 8px}
+.tl .tr{width:66.67%;background:var(--oracle)}.tl .gp{width:6.67%;background:repeating-linear-gradient(45deg,#c7d0dd,#c7d0dd 6px,#e4e9f0 6px,#e4e9f0 12px);color:var(--ink);font-size:12px}.tl .te{width:26.67%;background:var(--shap)}
+.tlx{display:flex;font:500 13px var(--mono);color:var(--mute);margin-top:4px}
+.tlx span{display:block}
+.mets{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.mets .card{padding:18px 18px}
+.mets h3{font:600 24px var(--sans);margin:0 0 6px}
+.mets .f{font:italic 23px Cambria,'Cambria Math',Georgia,serif;margin:4px 0 8px}
+.mets .i{font:400 16px/1.45 var(--mono);color:var(--mute)}
+.mets .i b{color:var(--ink)}
+.q4{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.q4 .card{font-size:21px;line-height:1.4;padding:20px 22px}
+.q4 h3{font:600 25px var(--sans);margin-bottom:6px}
+
+/* resultados */
+.hm{display:grid;grid-template-columns:auto repeat(4,1fr);gap:6px;font:500 15px var(--mono)}
+.hm .h{color:var(--mute);display:flex;align-items:center;justify-content:center;padding:4px;font-size:14px}
+.hm .c{border:1px solid var(--line);border-radius:5px;padding:13px 4px;text-align:center;cursor:pointer;background:var(--panel);color:var(--ink);font:500 19px var(--mono)}
+.hm .c[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:1px;background:inherit}
+.hm .c small{display:block;font-size:12px;opacity:.7;font-weight:400}
+.detail{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.detail dl{display:grid;grid-template-columns:auto auto;gap:3px 14px;margin:8px 0 0;font:400 15px var(--mono)}
+.detail dt{color:var(--mute)}.detail dd{margin:0;text-align:right}
+canvas#par{width:100%;aspect-ratio:1.25;background:var(--panel);border:1px solid var(--line);border-radius:8px;display:block}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:12px}
+.stat .big{font-size:46px}
+.stat p{margin:6px 0 0;font-size:17px;line-height:1.35}
+.cards4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.cards4 .card{font-size:19px;line-height:1.4;padding:20px 18px}
+.cards4 .card p{margin:6px 0 0}
+.four{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.four .card{border-top:4px solid var(--line);padding:18px 18px;font-size:19px;line-height:1.38}
+.four .card:nth-child(1){border-top-color:var(--ok)}.four .card:nth-child(2){border-top-color:var(--oracle)}.four .card:nth-child(3){border-top-color:var(--shap)}.four .card:nth-child(4){border-top-color:var(--mute)}
+.four h3{font:600 26px var(--sans);margin-bottom:8px}
+.four ul{padding-left:18px;margin-top:4px}.four li{margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px 18px}
+.tile .big{font-size:40px}
+.tile p{font-size:17px;margin:8px 0 0;line-height:1.35;color:var(--mute)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px;font:400 15px/1.5 var(--mono);margin:0}
+
+/* chrome */
+#prog{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.15);z-index:5}
+#prog i{display:block;height:100%;width:0;background:var(--oracle);transition:width .25s}
+.nav{position:fixed;top:50%;transform:translateY(-50%);z-index:6;width:52px;height:84px;border:0;border-radius:8px;background:rgba(15,28,46,.55);color:#fff;font:400 44px/1 var(--sans);opacity:0;transition:opacity .25s;padding:0}
+body.mv .nav{opacity:.8}
+#prev{left:8px}#next{right:8px}
+#notes{position:fixed;left:0;right:0;bottom:4px;z-index:7;background:rgba(15,28,46,.94);color:#fff;font:400 20px/1.45 var(--sans);padding:14px 28px 16px}
+#notes[hidden]{display:none}
+#help{position:fixed;right:14px;top:10px;z-index:7;font:500 13px var(--mono);color:#fff;background:rgba(15,28,46,.75);padding:6px 10px;border-radius:5px;opacity:0;transition:opacity .3s;pointer-events:none}
+body.mv #help{opacity:.85}
+@media print{html,body{overflow:visible;height:auto;background:#fff}#stage{position:static;transform:none!important;width:1280px;height:auto;overflow:visible}.slide{position:relative;display:block!important;height:720px;break-after:page;page-break-after:always}#prog,.nav,#notes,#help{display:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 · abertura com simulador -->
+<section class="slide" data-notes="(1 min) Apresente-se e diga a pergunta em uma frase: o modelo acerta quase tudo, mas a explicação dele concorda com a física? Mexa nos sliders e nos presets para mostrar o sistema ao vivo: é o que vamos explicar. Aponte o regime e o expoente de Lyapunov. Depois de usar o mouse, clique num lugar vazio para as setas voltarem a trocar de slide.">
+  <div class="hero">
+    <div>
+      <div class="k">CAP-422 · Física Matemática · INPE · RQ8</div>
+      <h1>Quando a IA explica a física, <em>ela explica o quê?</em></h1>
+      <p class="lede">Treinamos um modelo para prever uma rede caótica de mapas acoplados cuja equação conhecemos de cabo a rabo. O modelo acerta quase tudo (R² acima de 0,999). A pergunta é se a explicação SHAP dele aponta para as variáveis que a equação realmente usa.</p>
+      <p class="by"><b>Pedro de Moraes Machado</b><br>Prof. Reinaldo Rosa · Prof. Heyder Hey<br>Piloto · resultados preliminares e reprodutíveis</p>
+    </div>
+    <div class="lab" aria-label="Simulador da rede de mapas acoplados">
+      <canvas id="cml" width="64" height="64" role="img" aria-label="Rede 64 por 64 de mapas logísticos acoplados, atualizada a cada passo"></canvas>
+      <div class="ctl">
+        <label for="rho">ρ</label><input id="rho" type="range" min="3.4" max="4" step="0.01" value="3.9"><output id="rhoO">3,90</output>
+        <label for="eps">ε</label><input id="eps" type="range" min="0" max="0.5" step="0.01" value="0.3"><output id="epsO">0,30</output>
+      </div>
+      <div class="presets" id="presets"></div>
+      <div class="presets"><button id="play" aria-pressed="true">pausar</button><button id="reseed">novo sorteio inicial</button></div>
+      <div class="read">
+        <div><b id="lam">—</b>λ do mapa isolado (Lyapunov)</div>
+        <div><b id="reg">—</b>regime do mapa isolado</div>
+        <div><b id="chk">—</b>modo xadrez (π, π), taxa Λ</div>
+        <div><b id="d2">—</b>d₂ = ⟨|u(t+1) − u(t−1)|⟩</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3 · o sistema -->
+<section class="slide" data-notes="(1,5 min) O sistema é o CML de Kaneko, do Tópico 3. Uma grade 64 por 64; cada sítio passa por um mapa logístico e mistura o resultado com o dos 4 vizinhos. ρ diz o quão caótico é cada sítio, ε o quanto eles conversam. Contorno periódico: a grade é um toro. A tabela mostra o expoente de Lyapunov de cada ρ que usamos; em ρ = 4 vale exatamente ln 2.">
+  <div class="k">O sistema · Tópico 3 (CML de Kaneko)</div>
+  <h2>Uma grade de mapas logísticos acoplados</h2>
+  <div class="cols c2" style="margin-top:6px">
+    <div>
+      <div class="eq" id="eq1" style="font-size:22px;text-align:left;padding:16px 20px"><div>u<sub>t+1</sub>(i,j) = (1 − ε) f(u<sub>t</sub>(i,j)) + (ε/4) Σ<sub>viz</sub> f(u<sub>t</sub>(viz))&nbsp;&nbsp;<span class="u" style="font-size:19px;color:var(--mute)">(1)</span></div><div style="margin-top:6px"><span class="u" style="font-size:19px">com</span> f(u) = ρ u (1 − u),&nbsp; viz ∈ {(i±1, j), (i, j±1)}</div></div>
+      <ul style="margin-top:22px;font-size:22px;line-height:1.45">
+        <li>Grade <b>64 × 64</b>, 4 vizinhos de von Neumann, <b>contorno periódico</b> (um toro).</li>
+        <li>u ∈ [0, 1]. <b>ρ</b>: caos de cada sítio. <b>ε</b>: força do acoplamento.</li>
+        <li>Condição inicial uniforme aleatória; <b>500 passos de transiente</b> descartados e 32 instantâneos guardados.</li>
+        <li>ε = 0: cada sítio vive isolado (um grau de liberdade).</li>
+      </ul>
+    </div>
+    <div>
+      <div class="card" style="padding:12px 16px">
+        <div class="note" style="margin-bottom:8px">Os quatro ρ do experimento</div>
+        <table id="regTab" style="width:100%;border-collapse:collapse;font:500 22px var(--mono)"></table>
+      </div>
+      <p class="note" style="margin-top:12px">λ = ⟨ln|f′(u)|⟩ do mapa isolado. λ &gt; 0 é caos.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 4 · mapa isolado -->
+<section class="slide" data-notes="(1,5 min) Aqui está a matemática de um grau de liberdade, como os professores pediram. Ponto fixo, multiplicador, estabilidade. Em ρ = 3 nasce o período 2, depois a cascata de duplicações até o caos. O diagrama de bifurcação mostra isso: as linhas tracejadas são os quatro ρ do experimento. Conecte com o Tópico 2: lá a estabilidade vem de V″ &gt; 0; aqui, de |f′(u*)| &lt; 1.">
+  <div class="k">Matemática · um grau de liberdade (ε = 0)</div>
+  <h2>O mapa isolado: de ponto fixo a caos</h2>
+  <div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:30px">
+    <div style="font-size:19.5px;line-height:1.38">
+      <p>Ponto fixo não trivial: <b class="mono" style="font-size:19px">u* = 1 − 1/ρ</b>, com multiplicador <b class="mono" style="font-size:19px">f′(u*) = 2 − ρ</b>.</p>
+      <p>Estável se |2 − ρ| &lt; 1, isto é, <b>1 &lt; ρ &lt; 3</b>.</p>
+      <p>Em ρ = 3 nasce o <b>período 2</b>; as duplicações se acumulam em ρ ≈ 3,5699 e vem o <b>caos</b>. As duas bandas se fundem em ρ ≈ 3,6786: logo ρ = 3,6 é caos de <b>duas bandas</b>.</p>
+      <p>Lyapunov λ = ⟨ln|f′(u)|⟩; em ρ = 4, λ = ln 2 (testado).</p>
+      <div class="card" style="padding:10px 14px;margin-top:8px;font-size:18px"><b>Elo com o Tópico 2:</b> lá o equilíbrio é estável se V″(x*) &gt; 0; aqui, se |f′(u*)| &lt; 1. É o análogo discreto do poço de potencial.</div>
+    </div>
+    <div>
+      <canvas id="bif" width="1120" height="760" style="width:100%;border:1px solid var(--line);border-radius:8px;background:#fff;display:block" role="img" aria-label="Diagrama de bifurcação do mapa logístico para ρ entre 3,4 e 4"></canvas>
+      <div class="note" style="margin-top:6px;text-align:center">Diagrama de bifurcação (u × ρ). Tracejado: ρ = 3,6 · 3,8 · 3,9 · 4,0.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 · oráculo -->
+<section class="slide" data-notes="(2 min) A ideia central. Como a equação é uma soma de termos que dependem de uma variável só, o valor de Shapley exato tem forma fechada: o termo da variável menos a média dele. Percorra os 3 passos. Esse é o oráculo: o SHAP que a física daria. Conferimos por força bruta num caso pequeno nos testes, e o oráculo reproduz a dinâmica com erro de 2×10⁻¹⁶. Isso responde à pergunta sobre validação.">
+  <div class="k">O gabarito · o oráculo</div>
+  <h2>Como a equação é aditiva, o SHAP exato tem fórmula fechada</h2>
+  <div class="eq" id="eq2" style="margin-top:10px;padding:20px 18px">φ*<sub>k</sub>(x) = g<sub>k</sub>(x<sub>k</sub>) − E<sub>D</sub>[ g<sub>k</sub>(X<sub>k</sub>) ],&nbsp;&nbsp; <span class="u">com</span> g<sub>centro</sub> = (1 − ε) f,&nbsp; g<sub>vizinho</sub> = (ε/4) f,&nbsp; g<sub>isca</sub> = 0</div>
+  <div class="cols" style="grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px">
+    <div class="card"><div class="k" style="color:var(--oracle)">1 · modelo aditivo</div><p style="margin-top:10px;font-size:21px;line-height:1.42">A equação (1) é F(x) = Σ g<sub>k</sub>(x<sub>k</sub>): cada termo depende de uma variável só.</p></div>
+    <div class="card"><div class="k" style="color:var(--oracle)">2 · valor de uma coalizão S</div><p style="margin-top:10px;font-size:21px;line-height:1.42">Variáveis ausentes vêm de um fundo D:<br><span style="font:italic 21px Cambria,'Cambria Math',Georgia,serif">v(S) = Σ<sub>k∈S</sub> g<sub>k</sub>(x<sub>k</sub>) + Σ<sub>k∉S</sub> E[g<sub>k</sub>]</span></p></div>
+    <div class="card"><div class="k" style="color:var(--oracle)">3 · contribuição marginal</div><p style="margin-top:10px;font-size:21px;line-height:1.42">Incluir k em qualquer S soma sempre g<sub>k</sub>(x<sub>k</sub>) − E[g<sub>k</sub>]. Como não depende de S, a média de Shapley é esse valor. Nas iscas, é 0.</p></div>
+  </div>
+  <p style="margin-top:34px;font-size:23px"><b>Conferido por força bruta</b> (todas as coalizões, caso pequeno) nos testes. O oráculo reproduz a dinâmica com erro de <b class="mono">2×10⁻¹⁶</b>.</p>
+</section>
+
+<!-- 6 · experimento -->
+<section class="slide" data-notes="(1 min) O desenho do experimento. O modelo vê 18 números: a janela 3 por 3 em t e em t−1. A equação só usa 5: o centro e a cruz em t. Os 4 cantos e todo o passado são iscas, a equação nem olha para eles. Se a explicação apontasse ao acaso, colocaria 5/18 = 28% da relevância nas variáveis certas. Esse 28% é a linha de base de tudo.">
+  <div class="k">O experimento</div>
+  <h2>Cinco variáveis causais escondidas entre dezoito</h2>
+  <div class="cols" style="grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:36px;align-items:center;margin-top:10px">
+    <div>
+      <svg id="vars" viewBox="0 0 440 230" style="width:100%;margin-top:10px" role="img" aria-label="Duas janelas 3 por 3, tempo t e tempo t menos 1. No tempo t, o centro e os quatro vizinhos de cruz são causais; os cantos e todo o tempo t menos 1 são iscas."></svg>
+      <div class="legend" style="justify-content:center"><span><i class="sw" style="background:var(--oracle)"></i>causal (5)</span><span><i class="sw" style="background:var(--line)"></i>isca (13)</span></div>
+    </div>
+    <div style="font-size:23px;line-height:1.45">
+      <p>O modelo prevê <b>u no sítio central em t+1</b> vendo a janela 3×3 em <b>t</b> e em <b>t−1</b>: 18 variáveis.</p>
+      <p>A equação só usa o <b>centro e a cruz</b> de vizinhos em t. Os cantos e todo o t−1 são <b>iscas</b>.</p>
+      <div class="stat" style="margin-top:16px"><div class="big" style="color:var(--mute)">5/18 ≈ 28%</div><p>da relevância nas variáveis certas, se a explicação olhasse ao acaso. É o piso de comparação.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 · metodologia 1/3 -->
+<section class="slide" data-notes="(1,5 min) Metodologia, parte 1: do CML ao SHAP, passo a passo. Simulamos, montamos as 18 colunas e o alvo, dividimos NO TEMPO (treino no passado, teste no futuro, com 2 passos de folga para não vazar informação), treinamos o XGBoost, explicamos com TreeSHAP intervencional e comparamos com o oráculo. Regra de honestidade: só interpretamos modelos com R² de teste ≥ 0,9; na prática passaram de 0,999.">
+  <div class="k">Metodologia · 1 de 2</div>
+  <h2>Do CML ao SHAP, passo a passo</h2>
+  <div class="pipe">
+    <div class="step"><div class="n">1</div><h3>Simular</h3>CML 64×64, contorno periódico, 500 passos de transiente.<div class="d">32 instantâneos guardados por (ρ, ε, semente)</div></div>
+    <div class="step"><div class="n">2</div><h3>Montar dados</h3>Para cada sítio e instante: 18 variáveis (janela 3×3 em t e t−1) e o alvo u(t+1).<div class="d">30 instantes × 4096 sítios = 122 880 linhas</div></div>
+    <div class="step"><div class="n">3</div><h3>Dividir no tempo</h3>Treino no passado, teste no futuro, com folga de 2 passos. Sem vazamento temporal.<div class="d">treino t ≤ 20 · teste t ≥ 23</div></div>
+    <div class="step"><div class="n">4</div><h3>Treinar</h3>XGBoost: 200 árvores, profundidade 6, taxa 0,15, subamostra 0,8.<div class="d">40 000 linhas de treino · só interpreta se R² ≥ 0,9</div></div>
+    <div class="step"><div class="n">5</div><h3>Explicar e comparar</h3>TreeSHAP intervencional contra o oráculo φ*.<div class="d">fundo de 50 linhas · 300 pontos de teste explicados</div></div>
+  </div>
+  <div class="note" style="margin:20px 0 4px">Divisão temporal (instante t de cada linha)</div>
+  <div class="tl"><div class="tr">treino · t = 1 … 20<br>81 920 linhas; 40 000 sorteadas</div><div class="gp">folga</div><div class="te">teste · t = 23 … 30<br>32 768 linhas</div></div>
+  <div class="tlx"><span style="width:66.67%">t = 1</span><span style="width:6.67%;text-align:center">21–22</span><span style="width:26.67%;text-align:right">t = 30</span></div>
+  <p style="margin-top:22px;font-size:20px"><b>Grade do experimento:</b> ρ ∈ {3,6 · 3,8 · 3,9 · 4,0} × ε ∈ {0,05 · 0,1 · 0,3 · 0,4}, com <b>3 sementes</b> no piloto e <b>5</b> na réplica. A semente muda a condição inicial, a subamostragem e o treino.</p>
+</section>
+
+<!-- 8 · metodologia 2/3 -->
+<section class="slide" data-notes="(1,5 min) Metodologia, parte 2: como medimos a concordância. A principal é a RMA: a fração da relevância |φ| que cai nas 5 causais. Ideal 1, acaso 0,28. As outras: pointing game, correlação com o oráculo, erro relativo, relevância nas iscas de t−1, e o viés do acoplamento, que compara a razão centro/vizinho do SHAP com a da física. Essas métricas cobrem dois níveis: QUAIS variáveis importam e COMO elas importam.">
+  <div class="k">Metodologia · 2 de 2</div>
+  <h2>Como medimos “concordar com a física”</h2>
+  <p class="note" style="margin-bottom:12px">Dois níveis: <b style="color:var(--ink)">quais</b> variáveis importam (conjunto causal) e <b style="color:var(--ink)">como</b> importam (forma e pesos)</p>
+  <div class="mets">
+    <div class="card"><h3>RMA</h3><div class="f">Σ<sub>causais</sub>|φ<sub>k</sub>| / Σ<sub>todas</sub>|φ<sub>k</sub>|</div><div class="i">fração da relevância nas 5 causais<br>ideal <b>1</b> · acaso <b>0,28</b></div></div>
+    <div class="card"><h3>Pointing game</h3><div class="f">argmax |φ| ∈ causais</div><div class="i">fração dos pontos em que a variável mais importante é causal<br>ideal <b>1</b> · acaso <b>0,28</b></div></div>
+    <div class="card"><h3>Pearson × oráculo</h3><div class="f">corr(φ, φ*) por amostra</div><div class="i">o SHAP segue o valor exato?<br>ideal <b>1</b></div></div>
+    <div class="card"><h3>Erro relativo</h3><div class="f">‖φ − φ*‖ / ‖φ*‖</div><div class="i">distância ao oráculo<br>ideal <b>0</b></div></div>
+    <div class="card"><h3>Relevância em t−1</h3><div class="f">Σ<sub>t−1</sub>|φ<sub>k</sub>| / Σ|φ<sub>k</sub>|</div><div class="i">quanto vai para as iscas do passado<br>ideal <b>0</b></div></div>
+    <div class="card"><h3>Viés do acoplamento</h3><div class="f">(|φ<sub>c</sub>|/|φ<sub>v</sub>|)<sub>SHAP</sub> ÷ (|φ*<sub>c</sub>|/|φ*<sub>v</sub>|)</div><div class="i">razão centro/vizinho vs. a da física<br>ideal <b>1</b> · acima de 1: subestima o acoplamento</div></div>
+  </div>
+  <div class="card" style="margin-top:16px;padding:14px 20px;font-size:19px;line-height:1.4"><b>Controles nulos:</b> com <b>ε = 0</b> os vizinhos deixam de ser causais e o SHAP deveria zerá-los; com o <b>alvo embaralhado</b> o modelo não aprende nada e a RMA deveria cair ao acaso (0,28). <b>Validação:</b> testes automáticos (pytest) e todos os números vêm dos CSV, com sementes fixas.</div>
+</section>
+
+<!-- 11 · mapa de resultados -->
+<section class="slide" data-notes="(1,5 min) O mapa de resultados completo. Cada célula é um par (ρ, ε), média das sementes. Troque a métrica nos botões e alterne entre 3 e 5 sementes. Mostre: quase tudo é escuro (bom) em RMA para ρ ≥ 3,8. Clique em ρ = 3,6 ε = 0,1: a RMA por semente varia muito (vermelho). Isso prepara o slide de falha.">
+  <div class="k">Resultado 2 · o mapa completo</div>
+  <h2 style="font-size:36px;margin-bottom:10px">Funciona nos regimes caóticos fortes, falha onde sobra atalho</h2>
+  <div style="display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between;margin-bottom:10px">
+    <div class="seg" id="metricSeg" role="group" aria-label="Métrica"></div>
+    <div class="seg" id="seedSeg" role="group" aria-label="Número de sementes"></div>
+  </div>
+  <div class="cols" style="grid-template-columns:minmax(0,1.15fr) minmax(0,.9fr);gap:26px">
+    <div><div class="hm" id="hm"></div><p class="note" id="hmNote" style="margin-top:10px"></p></div>
+    <div class="detail" id="detail"></div>
+  </div>
+</section>
+
+<!-- 12 · parábola -->
+<section class="slide" data-notes="(2 min) O melhor resultado. Cada ponto laranja é a contribuição SHAP do sítio central para um ponto de teste, desenhada contra o valor u do sítio. A linha preta é a parábola do oráculo. Os pontos desenham a parábola, com correlação 0,997. O modelo nunca viu a equação, só pares de entrada e saída. Troque para 'vizinho': a curva existe, mas achatada. Isso é o viés do acoplamento, próximo slide. Clique nos botões de ρ para mostrar que vale em todos.">
+  <div class="k">Resultado 3 · como as variáveis importam</div>
+  <h2 style="margin-bottom:12px">O SHAP recupera a parábola do mapa logístico</h2>
+  <div class="cols" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:30px;align-items:start">
+    <div>
+      <canvas id="par" width="750" height="600" role="img" aria-label="Contribuição SHAP do sítio central contra o valor de u, sobreposta à parábola do oráculo"></canvas>
+      <div class="legend"><span><i class="sw" style="background:var(--ink)"></i>oráculo: coef · [f(u) − E f]</span><span><i class="sw" style="background:var(--shap)"></i>SHAP do XGBoost (300 pontos)</span></div>
+    </div>
+    <div>
+      <div class="seg" id="parRho" role="group" aria-label="Escolha ρ"></div>
+      <div class="seg" id="parVar" role="group" aria-label="Escolha a variável" style="margin-top:8px"></div>
+      <p id="parTxt" style="margin-top:16px;font-size:20px"></p>
+      <p style="font-size:18px">O modelo <b>nunca viu a equação</b>, só pares entrada e saída. Mesmo assim, a atribuição ao sítio central desenha a parábola.</p>
+      <p class="note">ε = 0,3, semente 0. No vizinho, o ajuste é bom mas a curva fica achatada.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 13 · viés -->
+<section class="slide" data-notes="(1,5 min) O viés. A física diz que a razão entre a relevância do centro e a de um vizinho é cerca de 4(1−ε)/ε. O SHAP dá um valor maior: ele subestima o acoplamento. O gráfico compara, para cada ε, a razão do SHAP dividida pela da física; 1 é perfeito. Fica acima de 1, e mais ainda em ρ = 3,6. IMPORTANTE: isto é 'sugerido', não 'demonstrado'. A hipótese de que termos pequenos são difíceis para as árvores NÃO foi testada.">
+  <div class="k">Resultado 4 · sugerido</div>
+  <h2>O SHAP subestima o acoplamento entre vizinhos</h2>
+  <div class="cols" style="grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:30px;align-items:start">
+    <div>
+      <svg id="ratio" viewBox="0 0 640 380" style="width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px" role="img" aria-label="Razão centro/vizinho do SHAP dividida pela da física, por ε e por ρ"></svg>
+      <div class="legend" id="ratioLeg"></div>
+    </div>
+    <div>
+      <div class="stat"><div class="note">caso de referência · ρ = 3,9 · ε = 0,3</div><div class="big" style="margin-top:6px"><span style="color:var(--oracle)" id="rf">—</span> <span style="font-size:26px;color:var(--mute)">física</span></div><div class="big" style="margin-top:4px"><span style="color:var(--shap)" id="rs">—</span> <span style="font-size:26px;color:var(--mute)">SHAP</span></div><p>razão |φ centro| / |φ vizinho|.</p></div>
+      <p style="font-size:19px" id="biasTxt"></p>
+      <p class="note">Hipótese, não testada: termos pequenos como o ε/4 de cada vizinho são aproximados de forma achatada pelas árvores.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 14 · falha -->
+<section class="slide" data-notes="(2 min) Onde falha. Cada ponto é um modelo com uma semente e um ε. Para ρ ≥ 3,8 os pontos ficam colados no alto, entre 0,86 e 0,98. Em ρ = 3,6, caos de duas bandas, eles se espalham: a explicação muda de semente para semente, MESMO com R² acima de 0,9998. Dois modelos igualmente bons dão duas explicações diferentes. Esta é a mensagem mais importante do projeto. Não sabemos a causa; testamos a redundância das iscas e deu inconclusivo.">
+  <div class="k">Onde falha</div>
+  <h2 style="margin-bottom:8px">Em ρ = 3,6 o modelo continua certo e a explicação deixa de ser</h2>
+  <p style="font-size:19px;max-width:none;margin-bottom:6px">Cada ponto é um modelo treinado com uma semente. Para ρ ≥ 3,8, a RMA fica entre 0,86 e 0,98. Em ρ = 3,6 (caos de duas bandas) ela <b>se espalha</b>, com R² acima de 0,9998.</p>
+  <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;width:930px;margin:0 auto"><svg id="strip" viewBox="0 0 720 300" style="display:block;width:100%" role="img" aria-label="Fração da relevância SHAP no conjunto causal para cada ρ, um ponto por combinação de ε e semente"></svg></div>
+  <div class="legend" id="stripLeg" style="justify-content:center"></div>
+</section>
+
+<!-- 17 · quatro caixas -->
+<section class="slide" data-notes="(1,5 min) O curso pede que a gente separe quatro coisas. DEMONSTRADO: o que os números provam neste sistema. SUGERIDO: o que os números indicam, mas não provam. LIMITAÇÕES: o que pode estar enviesando. E O QUE FICA ABERTO. Diga 'demonstrado' só para a primeira coluna. Seja franco nas limitações: poucas sementes, LIME à mão, oráculo só para modelos aditivos.">
+  <div class="k">A resposta, no formato que o curso pede</div>
+  <h2>Demonstrado · Sugerido · Limitações · Aberto</h2>
+  <div class="four">
+    <div class="card"><h3>Demonstrado</h3><ul id="dem"></ul></div>
+    <div class="card"><h3>Sugerido</h3><ul id="sug"></ul></div>
+    <div class="card"><h3>Limitações</h3><ul id="lim"></ul></div>
+    <div class="card"><h3>O que fica aberto</h3><ul id="open"></ul></div>
+  </div>
+</section>
+
+<!-- 18 · resposta -->
+<section class="slide" data-notes="(1 min) O fecho, respondendo à pergunta que o curso faz a todo projeto: o que aprendemos do problema físico pela sua estrutura matemática, e o que a computação acrescenta? A matemática deu o gabarito exato e disse o que esperar. A computação mostrou o que a matemática sozinha não diz. Termine com a frase em destaque: um R² alto não garante uma explicação física.">
+  <div class="k">Resposta à pergunta do curso</div>
+  <h2 style="font-size:36px">O que aprendemos pela estrutura matemática, e o que a computação acrescenta?</h2>
+  <div class="cols c2" style="margin-top:12px">
+    <div class="card" style="border-top:4px solid var(--oracle);font-size:22px;padding:20px 24px"><h3>A matemática deu</h3><ul><li>Uma soma de termos separáveis: o <b>oráculo exato</b> (o gabarito).</li><li>Estabilidade do mapa (λ, ponto fixo, bifurcações): <b>o que esperar</b> em cada regime.</li></ul></div>
+    <div class="card" style="border-top:4px solid var(--shap);font-size:22px;padding:20px 24px"><h3>A computação acrescentou</h3><ul><li>O SHAP <b>recupera</b> o conjunto causal e a parábola em regimes caóticos fortes.</li><li>Mas <b>subestima o acoplamento</b> e <b>falha em silêncio</b> em ρ = 3,6 e em MLP e extremos, mesmo com R² ≈ 1.</li></ul></div>
+  </div>
+  <div style="margin-top:34px;background:var(--ink);color:#fff;border-radius:8px;padding:20px 26px;font:400 28px/1.3 var(--serif)">Um R² alto não garante uma explicação física. Só lemos a atribuição como física quando há <em style="color:#ffb190">um gabarito ou um controle</em> para validá-la.</div>
+  <p class="note" style="margin-top:12px">Vale para este sistema aditivo e para as condições testadas, sem generalizar.</p>
+</section>
+
+<!-- 19 · perguntas -->
+<section class="slide" data-notes="(5 min de discussão) Agradeça e abra para perguntas. Números para ter na ponta da língua estão nos quatro quadros. Perguntas prováveis: por que ρ = 3,6 falha? (não sei; testei redundância das iscas, inconclusivo); só 3 sementes? (por isso a réplica com 5); como validou o código? (testes automáticos e oráculo por força bruta); funciona em dado real? (não sei; não há oráculo).">
+  <div class="k">Obrigado</div>
+  <h2 style="font-size:50px;margin-bottom:22px">Perguntas?</h2>
+  <div class="tiles">
+    <div class="tile"><div class="big" style="color:var(--oracle)" id="t1">—</div><p>da relevância nas causais, ρ ≥ 3,8 (acaso 28%)</p></div>
+    <div class="tile"><div class="big" style="color:var(--oracle)" id="t2">—</div><p>correlação do SHAP do centro com a parábola</p></div>
+    <div class="tile"><div class="big" style="color:var(--shap)" id="t3">—</div><p>RMA por semente em ρ = 3,6 (réplica, ε ≥ 0,1)</p></div>
+    <div class="tile"><div class="big" style="color:var(--shap)" id="t4">—</div><p>da relevância nas iscas de t−1 (MLP, extremos)</p></div>
+  </div>
+  <div style="margin-top:26px;font-size:19px">
+    <p><b>Código e testes:</b> github.com/Pedrocs50/Mathematical-Pysics · pasta <span class="mono">projeto_final_rq8</span></p>
+    <pre>python projeto_final_rq8/run_experimento.py   # reproduz tabelas e figuras (~2 min)
+pytest                                        # testes: Lyapunov, estabilidade, oráculo</pre>
+    <p class="note" style="margin-top:10px">Pedro de Moraes Machado · CAP-422 Física Matemática (INPE) · piloto com resultados preliminares, sementes fixas; todos os números vêm dos CSV do repositório.</p>
+  </div>
+</section>
+
+</div>
+
+<div id="prog"><i></i></div>
+<button id="prev" class="nav" aria-label="Slide anterior">‹</button>
+<button id="next" class="nav" aria-label="Próximo slide">›</button>
+<div id="notes" hidden></div>
+<div id="help">← → navegar · F tela cheia · N notas · Home/End</div>
+
+<script>
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const K = r => Number(r).toFixed(1);
+const fmt = (x, n=3) => Number(x).toFixed(n).replace('.', ',');
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ================= motor de slides ================= */
+const slides = [...document.querySelectorAll('.slide')];
+let cur = 0;
+slides.forEach((s, i) => { const f = document.createElement('div'); f.className = 'foot'; f.innerHTML = `<span>CAP-422 · RQ8 · Pedro de Moraes Machado</span><span>${i+1} / ${slides.length}</span>`; s.appendChild(f); });
+function fit(){ const s = Math.min(innerWidth/1280, innerHeight/720); $('stage').style.transform = `translate(-50%,-50%) scale(${s})`; }
+function go(i){
+  i = Math.max(0, Math.min(slides.length-1, i));
+  slides[cur].classList.remove('active'); cur = i; slides[cur].classList.add('active');
+  $('prog').firstElementChild.style.width = ((cur+1)/slides.length*100) + '%';
+  $('notes').textContent = `Slide ${cur+1}: ` + (slides[cur].dataset.notes || '');
+  history.replaceState(null, '', '#' + (cur+1));
+}
+addEventListener('resize', fit); fit();
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target, inInput = t && t.tagName === 'INPUT';
+  if (inInput && /^Arrow/.test(e.key)) return;
+  if (e.key === ' ' && t && t.tagName === 'BUTTON') return;
+  if (['ArrowRight','PageDown',' '].includes(e.key)) { e.preventDefault(); go(cur+1); }
+  else if (['ArrowLeft','PageUp'].includes(e.key)) { e.preventDefault(); go(cur-1); }
+  else if (e.key === 'Home') { e.preventDefault(); go(0); }
+  else if (e.key === 'End') { e.preventDefault(); go(slides.length-1); }
+  else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+  else if (e.key === 'n' || e.key === 'N') { $('notes').hidden = !$('notes').hidden; }
+});
+$('next').onclick = () => go(cur+1); $('prev').onclick = () => go(cur-1);
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
+document.addEventListener('pointerup', e => { if (e.target.tagName === 'INPUT') setTimeout(() => e.target.blur(), 0); });
+let mvT; addEventListener('mousemove', () => { document.body.classList.add('mv'); clearTimeout(mvT); mvT = setTimeout(() => document.body.classList.remove('mv'), 1800); });
+let tx = null; addEventListener('touchstart', e => { tx = e.target.tagName === 'INPUT' ? null : e.touches[0].clientX; }, {passive:true});
+addEventListener('touchend', e => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 60) go(cur + (dx < 0 ? 1 : -1)); tx = null; }, {passive:true});
+
+/* ================= simulador ao vivo ================= */
+const L = 64, N = L*L;
+let u = new Float64Array(N), fu = new Float64Array(N), un = new Float64Array(N), up = new Float64Array(N), upp = new Float64Array(N);
+let rho = 3.9, eps = 0.3, playing = true, seedCount = 1;
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function reseed(){ const r = mulberry(1234 + seedCount++); for (let i=0;i<N;i++) u[i]=r(); for (let k=0;k<300;k++) step(); }
+function step(){
+  upp.set(up); up.set(u);
+  for (let i=0;i<N;i++) fu[i]=rho*u[i]*(1-u[i]);
+  for (let i=0;i<L;i++){ const im=(i+L-1)%L, ip=(i+1)%L;
+    for (let j=0;j<L;j++){ const jm=(j+L-1)%L, jp=(j+1)%L;
+      un[i*L+j]=(1-eps)*fu[i*L+j]+(eps/4)*(fu[im*L+j]+fu[ip*L+j]+fu[i*L+jm]+fu[i*L+jp]); } }
+  u.set(un);
+}
+const stops=[[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
+function cmap(v){ v=Math.min(1,Math.max(0,v))*4; const k=Math.min(3,Math.floor(v)), f=v-k, a=stops[k], b=stops[k+1]; return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; }
+const cv = $('cml'), cx = cv.getContext('2d'), img = cx.createImageData(L, L);
+function draw(){ for (let i=0;i<N;i++){ const c=cmap(u[i]); img.data[4*i]=c[0]; img.data[4*i+1]=c[1]; img.data[4*i+2]=c[2]; img.data[4*i+3]=255; } cx.putImageData(img,0,0); }
+function lyap(r){ let x=0.123456; for(let i=0;i<1000;i++) x=r*x*(1-x); let s=0; const n=200000; for(let i=0;i<n;i++){ x=r*x*(1-x); s+=Math.log(Math.abs(r*(1-2*x))+1e-300);} return s/n; }
+function regime(r, lam){
+  if (lam < -0.01) return r < 3 ? 'ponto fixo estável' : (r < 3.5699 ? 'período 2ⁿ (ordenado)' : 'janela periódica');
+  if (r < 3.6786) return 'caos de duas bandas';
+  return r > 3.9999 ? 'caos pleno (λ = ln 2)' : 'caos de banda única';
+}
+function readouts(){
+  const lam = lyap(rho);
+  $('lam').textContent = (lam>=0?'+':'') + fmt(lam,3);
+  $('reg').textContent = regime(rho, lam);
+  const chk = lam + Math.log(Math.abs(1-2*eps)+1e-12);
+  $('chk').textContent = (chk>=0?'+':'') + fmt(chk,2) + (chk>=0 ? ' cresce' : ' amortece');
+  let s=0; for (let i=0;i<N;i++) s+=Math.abs(u[i]-upp[i]); $('d2').textContent = fmt(s/N,3);
+}
+function setParams(r,e){ rho=r; eps=e; $('rho').value=r; $('eps').value=e; $('rhoO').textContent=fmt(r,2); $('epsO').textContent=fmt(e,2);
+  document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed', (+b.dataset.r===r && +b.dataset.e===e))); readouts(); }
+[[3.6,0.3],[3.8,0.3],[3.9,0.3],[4.0,0.05]].forEach(([r,e])=>{ const b=document.createElement('button'); b.textContent=`ρ ${fmt(r,1)} · ε ${fmt(e,2)}`; b.dataset.r=r; b.dataset.e=e; b.onclick=()=>setParams(r,e); $('presets').appendChild(b); });
+$('rho').oninput = ev => setParams(+ev.target.value, eps);
+$('eps').oninput = ev => setParams(rho, +ev.target.value);
+$('play').onclick = () => { playing=!playing; $('play').textContent = playing?'pausar':'continuar'; $('play').setAttribute('aria-pressed', playing); };
+$('reseed').onclick = () => { reseed(); draw(); readouts(); };
+reseed(); draw(); setParams(3.9,0.3);
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing=false; $('play').textContent='continuar'; $('play').setAttribute('aria-pressed', false); }
+let last=0; (function loop(t){ if (cur===0 && playing && t-last>70){ step(); draw(); last=t; } requestAnimationFrame(loop); })(0);
+setInterval(()=>{ if(cur===0 && playing) readouts(); }, 400);
+
+/* ================= tabela dos regimes (slide 3) ================= */
+(function(){
+  const reg = {3.6:'duas bandas', 3.8:'banda única', 3.9:'banda única', 4.0:'caos pleno'};
+  $('regTab').innerHTML = '<tr style="color:var(--mute);font-size:15px"><th style="text-align:left;padding:4px 6px">ρ</th><th style="text-align:left">regime</th><th style="text-align:right">λ</th></tr>' +
+    D.rhos.map(r=>`<tr style="border-top:1px solid var(--line)"><td style="padding:14px 6px">${fmt(r,1)}</td><td style="font:400 17px var(--sans)">${reg[r]}</td><td style="text-align:right">${fmt(D.lyap[K(r)],3)}${r===4?' <span style="font-size:14px;color:var(--mute)">= ln 2</span>':''}</td></tr>`).join('');
+})();
+
+/* ================= diagrama de bifurcação (slide 4) ================= */
+(function(){
+  const c=$('bif'), g=c.getContext('2d'), W=c.width, H=c.height, m={l:70,r:20,t:20,b:60};
+  g.fillStyle='#fff'; g.fillRect(0,0,W,H);
+  const X=r=>m.l+(r-3.4)/0.6*(W-m.l-m.r), Y=v=>H-m.b-v*(H-m.t-m.b);
+  g.strokeStyle='#d3dbe6'; g.lineWidth=1.5; g.fillStyle='#566a82'; g.font='26px Consolas, monospace';
+  g.textAlign='center'; for(let i=0;i<=6;i++){ const r=3.4+i*0.1; g.beginPath(); g.moveTo(X(r),m.t); g.lineTo(X(r),H-m.b); g.stroke(); g.fillText(fmt(r,1),X(r),H-m.b+30); }
+  g.textAlign='right'; for(let i=0;i<=5;i++){ const v=i/5; g.beginPath(); g.moveTo(m.l,Y(v)); g.lineTo(W-m.r,Y(v)); g.stroke(); g.fillText(fmt(v,1),m.l-10,Y(v)+9); }
+  g.fillStyle='rgba(31,79,216,.55)';
+  const cols = 1000;
+  for(let c0=0;c0<cols;c0++){ const r=3.4+c0/(cols-1)*0.6; let x=0.5; for(let i=0;i<500;i++) x=r*x*(1-x);
+    for(let i=0;i<140;i++){ x=r*x*(1-x); g.fillRect(X(r),Y(x),2,2); } }
+  g.setLineDash([10,8]); g.lineWidth=2.5; g.strokeStyle='#df5a2c'; g.fillStyle='#df5a2c'; g.font='600 26px Consolas, monospace'; g.textAlign='center';
+  [3.6,3.8,3.9,4.0].forEach(r=>{ g.beginPath(); g.moveTo(X(r),m.t+30); g.lineTo(X(r),H-m.b); g.stroke(); g.fillText(fmt(r,1),X(r)-(r===4?18:0),m.t+24); });
+  g.setLineDash([]); g.fillStyle='#0f1c2e'; g.font='26px Consolas, monospace'; g.textAlign='center'; g.fillText('ρ',(m.l+W-m.r)/2,H-8);
+  g.save(); g.translate(22,(m.t+H-m.b)/2); g.rotate(-Math.PI/2); g.fillText('u',0,0); g.restore();
+})();
+
+/* ================= diagrama das 18 variáveis (slide 6) ================= */
+(function(){
+  const svg=$('vars'); let h='';
+  const causal=new Set(['0,1','1,0','1,1','1,2','2,1']);
+  [['tempo t',10,true],['tempo t−1',240,false]].forEach(([lab,x0,isT])=>{
+    h+=`<text x="${x0+75}" y="18" text-anchor="middle" font-size="13">${lab}</text>`;
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+      const c=isT&&causal.has(`${i},${j}`);
+      h+=`<rect x="${x0+j*50}" y="${30+i*50}" width="46" height="46" rx="3" fill="${c?'var(--oracle)':'var(--line)'}" opacity="${c?0.95:0.7}"/>`;
+      if(i===1&&j===1&&isT) h+=`<text x="${x0+j*50+23}" y="${30+i*50+28}" text-anchor="middle" font-size="11" style="fill:#fff">centro</text>`;
+    }
+  });
+  h+=`<text x="220" y="205" text-anchor="middle" font-size="12">alvo: u(t+1) no sítio central</text>`;
+  svg.innerHTML=h;
+})();
+
+/* ================= números do slide 10 e 19 ================= */
+const rmaHi=[], ptHi=[], peHi=[];
+[3.8,3.9,4.0].forEach(r=>D.epss.forEach(e=>{ const c=D.g3.cells[`${K(r)}|${e}`]; rmaHi.push(c.RMA.m); ptHi.push(c.pointing.m); peHi.push(c.pearson_vs_oraculo.m); }));
+const pcs=Object.entries(D.parabola).map(([r,v])=>{const a=v.centro.u.map(x=>+r*x*(1-x)),b=v.centro.phi,n=a.length,ma=a.reduce((s,x)=>s+x,0)/n,mb=b.reduce((s,x)=>s+x,0)/n;let p=0,q=0,w=0;for(let i=0;i<n;i++){p+=(a[i]-ma)*(b[i]-mb);q+=(a[i]-ma)**2;w+=(b[i]-mb)**2}return p/Math.sqrt(q*w)});
+const E = D.extremos, eRng = k => [Math.min(...Object.values(E).map(x=>x[k])), Math.max(...Object.values(E).map(x=>x[k]))];
+const g5 = D.g5 || D.g3, rma36 = D.epss.filter(e=>e>=0.1).flatMap(e=>g5.cells[`3.6|${e}`].RMA.v);
+$('t1').textContent = fmt(100*Math.min(...rmaHi),0) + '–' + fmt(100*Math.max(...rmaHi),0) + '%';
+$('t2').textContent = fmt(Math.min(...pcs),3) + '–' + fmt(Math.max(...pcs),3);
+$('t3').textContent = fmt(Math.min(...rma36),2) + '–' + fmt(Math.max(...rma36),2);
+$('t4').textContent = fmt(100*Math.min(D.mlp['frac_t-1'], eRng('frac_t-1')[0]),0) + '–' + fmt(100*eRng('frac_t-1')[1],0) + '%';
+
+/* ================= mapa de resultados (slide 11) ================= */
+const METRICS = [
+  {k:'RMA', name:'RMA', good:'high', fmt:v=>fmt(v,2), lo:0.28, hi:1, note:'Fração da relevância |φ| nas 5 variáveis causais. Acaso: 0,28. Ideal: 1.'},
+  {k:'pointing', name:'pointing game', good:'high', fmt:v=>fmt(v,2), lo:0.28, hi:1, note:'Fração dos pontos em que a variável de maior |φ| é causal. Acaso: 0,28.'},
+  {k:'pearson_vs_oraculo', name:'Pearson × oráculo', good:'high', fmt:v=>fmt(v,2), lo:0.4, hi:1, note:'Correlação por amostra entre o SHAP e o valor de Shapley exato.'},
+  {k:'erro_rel_vs_oraculo', name:'erro relativo', good:'low', fmt:v=>fmt(v,2), lo:0, hi:0.6, note:'‖φ − φ*‖ / ‖φ*‖. Ideal: 0.'},
+  {k:'frac_t-1', name:'relevância em t−1', good:'low', fmt:v=>fmt(100*v,0)+'%', lo:0, hi:0.3, note:'Parte da relevância nas iscas de t−1. Ideal: 0.'},
+  {k:'ratio', name:'viés do acoplamento', good:'low', fmt:v=>fmt(v,1)+'×', lo:1, hi:6, note:'Razão centro/vizinho do SHAP dividida pela da física. 1 é perfeito; acima de 1 o SHAP subestima o acoplamento.'},
+];
+let curM = METRICS[0], curSeeds = 'g3', sel = null;
+const cell = (r,e) => D[curSeeds].cells[`${K(r)}|${e}`];
+const val = (c,m) => m.k==='ratio' ? {m:c['razao_c/v_SHAP'].m/c['razao_c/v_fisica'].m, v:c['razao_c/v_SHAP'].v.map((x,i)=>x/c['razao_c/v_fisica'].v[i]), s:NaN} : c[m.k];
+function paintSeg(){
+  $('metricSeg').innerHTML=''; METRICS.forEach(m=>{ const b=document.createElement('button'); b.textContent=m.name; b.setAttribute('aria-pressed', m===curM); b.onclick=()=>{curM=m; paintAll();}; $('metricSeg').appendChild(b); });
+  $('seedSeg').innerHTML=''; [['g3','3 sementes (piloto)'],['g5','5 sementes (réplica)']].forEach(([k,t])=>{ if(!D[k]) return; const b=document.createElement('button'); b.textContent=t; b.setAttribute('aria-pressed', curSeeds===k); b.onclick=()=>{curSeeds=k; paintAll();}; $('seedSeg').appendChild(b); });
+}
+function colorFor(v,m){ let t=(v-m.lo)/(m.hi-m.lo); t=Math.min(1,Math.max(0,t)); if(m.good==='low') t=1-t; return `color-mix(in srgb, ${css('--oracle')} ${Math.round(8+t*62)}%, var(--panel))`; }
+function paintHm(){
+  const hm=$('hm'); hm.innerHTML='<div class="h"></div>'+D.epss.map(e=>`<div class="h">ε ${fmt(e,2)}</div>`).join('');
+  D.rhos.forEach(r=>{ hm.insertAdjacentHTML('beforeend',`<div class="h">ρ ${fmt(r,1)}</div>`);
+    D.epss.forEach(e=>{ const c=cell(r,e), v=val(c,curM), b=document.createElement('button'); b.className='c'; b.style.background=colorFor(v.m,curM);
+      b.innerHTML=curM.fmt(v.m)+(isNaN(v.s)?'':`<small>± ${fmt(v.s,curM.k==='frac_t-1'?3:2)}</small>`); b.setAttribute('aria-pressed', !!sel&&sel[0]===r&&sel[1]===e);
+      b.setAttribute('aria-label',`ρ ${r}, ε ${e}: ${curM.fmt(v.m)}`); b.onclick=()=>{sel=[r,e]; paintAll();}; hm.appendChild(b); }); });
+  $('hmNote').textContent = curM.note + ` Média de ${D[curSeeds].n_seeds} sementes por célula.`;
+}
+function paintDetail(){
+  const d=$('detail'); if(!sel){ sel=[3.6,0.1]; }
+  const [r,e]=sel, c=cell(r,e), lam=D.lyap[K(r)];
+  const rows=[['R² de teste', fmt(c.R2_teste.m,4)],['RMA',fmt(c.RMA.m,3)+' ± '+fmt(c.RMA.s,3)],['pointing game',fmt(c.pointing.m,3)],['Pearson × oráculo',fmt(c['pearson_vs_oraculo'].m,3)],['erro relativo',fmt(c['erro_rel_vs_oraculo'].m,3)],['relevância em t−1',fmt(100*c['frac_t-1'].m,1)+'%'],['centro/vizinho, SHAP',fmt(c['razao_c/v_SHAP'].m,1)],['centro/vizinho, física',fmt(c['razao_c/v_fisica'].m,1)]];
+  const dots=c.RMA.v.map(x=>`<span style="font:500 14px var(--mono);border:1px solid var(--line);border-radius:3px;padding:1px 7px;${x<0.8?'color:var(--bad);border-color:var(--bad)':''}">${fmt(x,2)}</span>`).join(' ');
+  d.innerHTML=`<h3 style="margin:0">ρ = ${fmt(r,1)}, ε = ${fmt(e,2)}</h3><div class="note">λ do mapa isolado = ${fmt(lam,3)}</div><dl>${rows.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="note" style="margin-top:10px">RMA por semente</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${dots}</div><p class="note" style="margin-top:8px;margin-bottom:0">${c.RMA.s>0.1?'A explicação muda bastante de uma semente para outra: o modelo é igualmente bom, mas escolhe caminhos diferentes.':'A explicação é estável entre sementes.'}</p>`;
+}
+
+/* ================= parábola (slide 12) ================= */
+let pr = '3.9', pv = 'centro';
+function paintPar(){
+  $('parRho').innerHTML=''; D.rhos.forEach(r=>{ const b=document.createElement('button'); b.textContent='ρ '+fmt(r,1); b.setAttribute('aria-pressed', K(r)===pr); b.onclick=()=>{pr=K(r); paintPar();}; $('parRho').appendChild(b); });
+  $('parVar').innerHTML=''; [['centro','sítio central'],['vizinho','vizinho (i−1, j)']].forEach(([k,t])=>{ const b=document.createElement('button'); b.textContent=t; b.setAttribute('aria-pressed', pv===k); b.onclick=()=>{pv=k; paintPar();}; $('parVar').appendChild(b); });
+  const P=D.parabola[pr][pv], rr=+pr, W=750, H=600, m={l:104,r:20,t:20,b:56};
+  const cvp=$('par'), g=cvp.getContext('2d'); g.clearRect(0,0,W,H);
+  const f=u=>P.coef*(rr*u*(1-u)-P.ef); const ys=P.phi.concat([f(0),f(.5)]); let y0=Math.min(...ys), y1=Math.max(...ys); const pad=(y1-y0)*0.08; y0-=pad; y1+=pad;
+  const X=x=>m.l+x*(W-m.l-m.r), Y=y=>H-m.b-(y-y0)/(y1-y0)*(H-m.t-m.b);
+  const ink=css('--ink'), mute=css('--mute'), line=css('--line'), shap=css('--shap');
+  g.strokeStyle=line; g.lineWidth=1; g.fillStyle=mute; g.font='22px Consolas, monospace'; g.textAlign='center';
+  for(let i=0;i<=5;i++){ const x=i/5; g.beginPath(); g.moveTo(X(x),m.t); g.lineTo(X(x),H-m.b); g.stroke(); g.fillText(fmt(x,1),X(x),H-m.b+28); }
+  g.textAlign='right'; for(let i=0;i<=5;i++){ const y=y0+(y1-y0)*i/5; g.beginPath(); g.moveTo(m.l,Y(y)); g.lineTo(W-m.r,Y(y)); g.stroke(); g.fillText(fmt(y,2),m.l-8,Y(y)+7); }
+  if(y0<0&&y1>0){ g.strokeStyle=mute; g.beginPath(); g.moveTo(m.l,Y(0)); g.lineTo(W-m.r,Y(0)); g.stroke(); }
+  g.textAlign='center'; g.fillStyle=ink; g.fillText(pv==='centro'?'u no sítio central, tempo t':'u no vizinho (i−1, j), tempo t', (m.l+W-m.r)/2, H-8);
+  g.save(); g.translate(24,(m.t+H-m.b)/2); g.rotate(-Math.PI/2); g.fillText('contribuição SHAP φ', 0, 0); g.restore();
+  g.globalAlpha=0.65; g.fillStyle=shap; P.u.forEach((x,i)=>{ g.beginPath(); g.arc(X(x),Y(P.phi[i]),5,0,7); g.fill(); }); g.globalAlpha=1;
+  g.strokeStyle=ink; g.lineWidth=3.5; g.beginPath(); for(let i=0;i<=200;i++){ const x=i/200; i?g.lineTo(X(x),Y(f(x))):g.moveTo(X(x),Y(f(x))); } g.stroke();
+  const a=P.u.map(x=>rr*x*(1-x)), b=P.phi, n=a.length, ma=a.reduce((s,v)=>s+v,0)/n, mb=b.reduce((s,v)=>s+v,0)/n;
+  let sab=0,saa=0,sbb=0; for(let i=0;i<n;i++){ sab+=(a[i]-ma)*(b[i]-mb); saa+=(a[i]-ma)**2; sbb+=(b[i]-mb)**2; } const corr=sab/Math.sqrt(saa*sbb);
+  $('parTxt').innerHTML=`Correlação entre o SHAP e f(u) = ρu(1−u): <b class="big" style="font-size:34px;display:block;margin-top:4px;color:var(--oracle)">${fmt(corr,3)}</b>`;
+}
+
+/* ================= viés do acoplamento (slide 13) ================= */
+(function(){
+  const svg=$('ratio'), W=640, H=380, m={l:54,r:14,t:16,b:50};
+  const eC=[css('--oracle'),css('--ok'),css('--shap'),css('--ink')];
+  const vals=D.rhos.map(r=>D.epss.map(e=>{ const c=D.g3.cells[`${K(r)}|${e}`]; return c['razao_c/v_SHAP'].m/c['razao_c/v_fisica'].m; }));
+  const ymax=Math.max(2,Math.ceil(Math.max(...vals.flat()))); const Y=v=>H-m.b-v/ymax*(H-m.t-m.b);
+  const gw=(W-m.l-m.r)/4, bw=gw/5.6; let h='';
+  for(let v=0;v<=ymax;v++) h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l-8}" y="${Y(v)+5}" text-anchor="end" font-size="14">${v}×</text>`;
+  h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  D.epss.forEach((e,ei)=>{ const x0=m.l+gw*ei+gw*0.1; D.rhos.forEach((r,ri)=>{ const v=vals[ri][ei]; h+=`<rect x="${x0+ri*bw*1.2}" y="${Y(v)}" width="${bw}" height="${Y(0)-Y(v)}" fill="${eC[ri]}" opacity=".88"><title>ρ ${r}, ε ${e}: ${fmt(v,2)}×</title></rect>`; });
+    h+=`<text x="${m.l+gw*(ei+.5)}" y="${H-m.b+26}" text-anchor="middle" font-size="15">ε = ${fmt(e,2)}</text>`; });
+  h+=`<text x="16" y="${(H-m.b+m.t)/2}" font-size="13" transform="rotate(-90 16 ${(H-m.b+m.t)/2})" text-anchor="middle">razão centro/vizinho: SHAP ÷ física</text>`;
+  svg.innerHTML=h;
+  $('ratioLeg').innerHTML=D.rhos.map((r,i)=>`<span><i class="sw" style="background:${eC[i]}"></i>ρ ${fmt(r,1)}</span>`).join('')+'<span>- - - física = 1×</span>';
+  const c=D.g3.cells['3.9|0.3']; $('rf').textContent=fmt(c['razao_c/v_fisica'].m,1); $('rs').textContent=fmt(c['razao_c/v_SHAP'].m,1);
+  const hi=vals.slice(1).flat(), lo=vals[0];
+  $('biasTxt').innerHTML=`Para ρ ≥ 3,8, o SHAP fica <b>${fmt(Math.min(...hi),1)} a ${fmt(Math.max(...hi),1)} vezes</b> acima da física; em ρ = 3,6, até <b>${fmt(Math.max(...lo),1)} vezes</b>. O efeito tende a crescer com ε, até 0,3.`;
+})();
+
+/* ================= onde falha (slide 14) ================= */
+function paintStrip(){
+  const svg=$('strip'), W=720, H=300, m={l:54,r:14,t:14,b:44}; const eC=[css('--oracle'),css('--ok'),css('--shap'),css('--ink')]; let h='';
+  const Y=v=>H-m.b-(v-0)/(1-0)*(H-m.t-m.b), band=(W-m.l-m.r)/4;
+  for(let i=0;i<=5;i++){ const v=i/5; h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end" font-size="11">${fmt(v,1)}</text>`; }
+  h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(5/18)}" y2="${Y(5/18)}" stroke="var(--mute)" stroke-dasharray="5 4"/><text x="${W-m.r-4}" y="${Y(5/18)-6}" text-anchor="end" font-size="11" style="fill:var(--mute)">acaso 5/18 = 0,28</text>`;
+  D.rhos.forEach((r,ri)=>{ const cx0=m.l+band*(ri+.5); h+=`<text x="${cx0}" y="${H-m.b+22}" text-anchor="middle" font-size="13">ρ = ${fmt(r,1)}</text><text x="${cx0}" y="${H-m.b+37}" text-anchor="middle" font-size="11" style="fill:var(--mute)">λ = ${fmt(D.lyap[K(r)],2)}</text>`;
+    D.epss.forEach((e,ei)=>{ const c=D.g3.cells[`${K(r)}|${e}`].RMA.v; c.forEach((v,si)=>{ const x=cx0+(ei-1.5)*band*0.2+(si-(c.length-1)/2)*3.2; h+=`<circle cx="${x}" cy="${Y(v)}" r="3.8" fill="${eC[ei]}" opacity="0.85"><title>ρ ${r}, ε ${e}, semente ${si}: RMA ${fmt(v,3)}</title></circle>`; }); }); });
+  h+=`<text x="14" y="${(H-m.b+m.t)/2}" font-size="11" transform="rotate(-90 14 ${(H-m.b+m.t)/2})" text-anchor="middle">RMA (relevância no conjunto causal)</text>`;
+  svg.innerHTML=h;
+  $('stripLeg').innerHTML=D.epss.map((e,i)=>`<span><i class="sw" style="background:${eC[i]}"></i>ε ${fmt(e,2)}</span>`).join('');
+}
+
+/* ================= quatro caixas (slide 17) ================= */
+(function(){
+  const li=a=>a.map(x=>`<li>${x}</li>`).join('');
+  const rs=[]; [3.8,3.9,4.0].forEach(r=>D.epss.forEach(e=>{ const c=D.g3.cells[`${K(r)}|${e}`]; rs.push(c['razao_c/v_SHAP'].m/c['razao_c/v_fisica'].m); }));
+  const Lx=D.limex;
+  $('dem').innerHTML=li([
+    `RMA de ${fmt(Math.min(...rmaHi),2)} a ${fmt(Math.max(...rmaHi),2)} para ρ ≥ 3,8, com R² &gt; 0,999 (acaso: 0,28)`,
+    `SHAP do centro segue a parábola do mapa: correlação ${fmt(Math.min(...pcs),3)} a ${fmt(Math.max(...pcs),3)}`,
+    `LIME recupera a derivada local (correlação ${fmt(Lx.LIME_corr_coef_centro_vs_fprime,2)})`,
+    `Controles nulos como esperado`]);
+  $('sug').innerHTML=li([
+    `SHAP subestima o acoplamento: ${fmt(Math.min(...rs),1)} a ${fmt(Math.max(...rs),1)}× acima da física`,
+    `Em ρ = 3,6 a explicação muda entre sementes com R² ≈ 1`,
+    `MLP e extremos põem ${fmt(100*Math.min(D.mlp['frac_t-1'],eRng('frac_t-1')[0]),0)}–${fmt(100*eRng('frac_t-1')[1],0)}% da relevância nas iscas`]);
+  $('lim').innerHTML=li([
+    `${D.g3.n_seeds} sementes no piloto${D.g5?` e ${D.g5.n_seeds} na réplica`:''}; hiperparâmetros fixos`,
+    `LIME feito à mão (o pacote não instalou)`,
+    `Regimes por inspeção, sem medida formal`,
+    `Oráculo exato só para modelos aditivos`]);
+  $('open').innerHTML=li([
+    `Lyapunov da rede inteira × RMA`,
+    `SHAP condicional`,
+    `Limiar da falha na janela de duas bandas`,
+    `Redundância das iscas: inconclusivo`,
+    `Dados reais (Dst, equação de Burton)`]);
+})();
+
+function paintAll(){ paintSeg(); paintHm(); paintDetail(); paintStrip(); }
+paintPar(); paintAll();
+
+/* ================= início ================= */
+const h0 = parseInt(location.hash.slice(1), 10);
+go(Number.isFinite(h0) ? h0 - 1 : 0);
+</script>
+</body>
+</html>

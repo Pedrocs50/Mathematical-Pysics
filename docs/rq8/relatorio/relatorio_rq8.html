@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>As explicações SHAP e LIME recuperam a física de uma rede de mapas acoplados?</title>
+<style>
+@page{size:A4;margin:20mm 19mm 19mm 19mm}
+body{font:10.5pt/1.45 "Cambria","Georgia",serif;color:#111;text-align:justify;hyphens:auto}
+h1{font:700 17pt/1.2 "Segoe UI",Calibri,sans-serif;text-align:center;margin:0 0 4pt}
+.au{text-align:center;font:10pt "Segoe UI",Calibri,sans-serif;margin:0 0 2pt}
+.af{text-align:center;font:9pt "Segoe UI",Calibri,sans-serif;color:#444;margin:0 0 10pt}
+h2{font:700 12pt/1.2 "Segoe UI",Calibri,sans-serif;margin:13pt 0 4pt;break-after:avoid}
+h3{font:700 10.5pt/1.2 "Segoe UI",Calibri,sans-serif;margin:9pt 0 3pt;break-after:avoid}
+p{margin:0 0 6pt}
+.abs{border-top:1px solid #999;border-bottom:1px solid #999;padding:5pt 0;margin:6pt 0 8pt;font-size:10pt}
+.eq{text-align:center;margin:5pt 0;font-size:11pt;break-inside:avoid}
+.eq span.n{float:right;font-size:10pt}
+figure{margin:7pt 0;break-inside:avoid;text-align:center}
+figure img{max-width:100%}
+figcaption{font:9pt/1.3 "Segoe UI",Calibri,sans-serif;text-align:justify;color:#222;margin-top:3pt}
+.row{display:flex;gap:8pt;align-items:flex-start}
+.row figure{flex:1;margin:4pt 0}
+table{border-collapse:collapse;margin:6pt auto;font:9pt "Segoe UI",Calibri,sans-serif;break-inside:avoid}
+th,td{border-top:1px solid #777;border-bottom:1px solid #777;padding:2.5pt 7pt;text-align:center}
+th{background:#f1f1f1}
+caption{font:9pt "Segoe UI",Calibri,sans-serif;caption-side:top;text-align:left;margin-bottom:3pt}
+ul,ol{margin:2pt 0 6pt;padding-left:17pt}li{margin-bottom:2pt}
+.ref{font-size:9.5pt;text-align:left;margin-bottom:3pt;padding-left:14pt;text-indent:-14pt}
+code{font:9pt Consolas,monospace}
+i.v{font-style:italic}
+</style></head><body>
+
+<h1>As explicações SHAP e LIME recuperam a física de uma rede de mapas acoplados?</h1>
+<p class="au"><b>Pedro de Moraes Machado</b></p>
+<p class="af">CAP-422 · Física Matemática: uma abordagem moderna e computacional · INPE · Prof. Reinaldo R. Rosa e Prof. Heyder Hey<br>Projeto individual · RQ8 (IA explicável e Física) · piloto, com resultados preliminares e reprodutíveis · dezembro de 2026</p>
+
+<div class="abs"><b>Resumo.</b> Em dados reais não há gabarito para julgar uma explicação de um modelo de aprendizado de máquina. Este trabalho constrói o gabarito: usa a rede de mapas acoplados (CML) bidimensional de Kaneko, cuja equação é conhecida, treina um modelo para prever o estado de um sítio a partir de uma janela espaço-temporal de 18 variáveis, das quais só 5 são causais, e compara as atribuições SHAP e LIME com o valor de Shapley exato, que tem forma fechada por ser a equação aditiva e separável (o “oráculo”). Para ρ ≥ 3,8 e R² de teste acima de 0,999, o SHAP intervencional do XGBoost põe de 89% a 98% da relevância no conjunto causal (acaso: 28%) e a atribuição ao sítio central reproduz a parábola do mapa logístico (correlação 0,996 a 0,998); o LIME recupera a derivada local (correlação 0,98 a 0,99). O SHAP, porém, subestima o acoplamento entre vizinhos (de 1,1 a 2,6 vezes) e, em ρ = 3,6 (caos de duas bandas), a explicação muda de semente para semente mesmo com R² ≈ 1. Rede neural e classificação de eventos extremos colocam de 18% a 41% da relevância em variáveis-isca. Conclui-se que, neste sistema aditivo, o SHAP recupera a física em regimes caóticos fortes, mas um R² alto não garante uma explicação física.</div>
+
+<h2>1. Pergunta física e motivação</h2>
+<p>A pergunta central da RQ8 do curso é: <i>as explicações produzidas pela IA explicável concordam com a física subjacente?</i> Ferramentas como SHAP (Lundberg e Lee, 2017) e LIME (Ribeiro et al., 2016) atribuem a cada variável de entrada uma contribuição para a previsão de um modelo. Em aplicações reais essa atribuição costuma ser lida como evidência de mecanismo físico, mas nada garante que seja, porque o modelo pode usar atalhos estatísticos que prevêem bem sem refletir a dinâmica.</p>
+<p>Para testar isso é preciso um sistema em que se saiba, de antemão, quais variáveis causam o quê. Escolhi o CML de Kaneko (1984), visto no Tópico 3 (formação de padrões), porque (i) é caótico e produz padrões espaço-temporais não triviais e (ii) sua equação é uma soma de termos que dependem de uma variável cada, o que permite calcular o valor de Shapley exato. O percurso do trabalho segue o pedido pelo curso: pergunta física, matemática, problema físico-matemático, computação, resposta e, ao final, o que permanece em aberto.</p>
+
+<h2>2. Formulação matemática</h2>
+<h3>2.1 O sistema</h3>
+<p>Seja u<sub>i,j</sub>(t) ∈ [0,1] o estado do sítio (i,j) de uma grade L×L, com L = 64 e contorno periódico (um toro). A dinâmica é</p>
+<div class="eq">u<sub>i,j</sub>(t+1) = (1 − ε) f(u<sub>i,j</sub>(t)) + (ε/4) Σ<sub>⟨k,l⟩</sub> f(u<sub>k,l</sub>(t)),&nbsp;&nbsp;&nbsp; f(u) = ρ u (1 − u),<span class="n">(1)</span></div>
+<p>em que a soma é sobre os quatro vizinhos de von Neumann (acima, abaixo, esquerda, direita). O parâmetro ρ ∈ [1,4] controla a não linearidade de cada sítio e ε ∈ [0,1] a intensidade do acoplamento. A condição inicial é uniforme e aleatória; descartam-se 500 passos de transiente e registram-se 32 instantâneos.</p>
+
+<h3>2.2 O mapa isolado (ε = 0): um grau de liberdade</h3>
+<p>Com ε = 0 cada sítio obedece u(t+1) = f(u(t)). O ponto fixo não trivial é u* = 1 − 1/ρ, com multiplicador f′(u*) = 2 − ρ, estável para 1 &lt; ρ &lt; 3. Em ρ = 3 nasce o período 2, a cascata de duplicações acumula em ρ ≈ 3,5699 e segue o caos. As duas bandas caóticas se fundem em ρ ≈ 3,6786, de modo que ρ = 3,6 é caos de duas bandas, e ρ = 3,8 e 3,9 são caos de banda única. O expoente de Lyapunov λ = ⟨ln|f′(u)|⟩ vale 0,184, 0,431, 0,495 e 0,693 (= ln 2, valor exato em ρ = 4) para ρ = 3,6; 3,8; 3,9 e 4,0. A estabilidade por |f′(u*)| &lt; 1 é o análogo discreto da estabilidade de um mínimo de potencial, V″(x*) &gt; 0, estudada no Tópico 2.</p>
+
+<h3>2.3 A rede inteira: modos de Fourier</h3>
+<p>O estado homogêneo u(t) = s(t), com s(t+1) = f(s(t)), é solução exata de (1) para qualquer ε. Perturbando-o por um modo de Fourier compatível com o contorno periódico, δ<sub>i,j</sub> = δ cos(k<sub>x</sub>i + k<sub>y</sub>j), a linearização dá</p>
+<div class="eq">δ(t+1) = f′(s(t)) μ(k) δ(t),&nbsp;&nbsp;&nbsp; μ(k) = 1 − ε + (ε/2)(cos k<sub>x</sub> + cos k<sub>y</sub>),<span class="n">(2)</span></div>
+<p>e a taxa de crescimento do modo é Λ(k) = λ + ln|μ(k)|. O autovalor μ(k) do laplaciano discreto de cinco pontos carrega os mesmos pesos, 1 − ε no centro e ε/4 em cada vizinho, que a atribuição SHAP deveria recuperar. Por exemplo, o modo xadrez k = (π, π) tem μ = 1 − 2ε, e para ρ = 3,9 e ε = 0,3 resulta Λ = 0,495 + ln 0,4 ≈ −0,42 (amortecido). Conferi (2) contra a simulação em 20 modos: a maior diferença absoluta foi 0,019.</p>
+
+<h3>2.4 O problema de aprendizado e o oráculo</h3>
+<p>O modelo recebe o vetor x ∈ [0,1]<sup>18</sup> formado pela janela 3×3 em torno do sítio central em t (9 variáveis) e a mesma janela em t − 1 (9 variáveis) e deve prever y = u<sub>c</sub>(t+1). Pela equação (1), y depende só de 5 variáveis: o centro e a cruz de vizinhos em t. Os 4 cantos e toda a janela de t − 1 são <i>iscas</i> (13 variáveis). Assim,</p>
+<div class="eq">y = F(x) = Σ<sub>k ∈ C</sub> g<sub>k</sub>(x<sub>k</sub>),&nbsp;&nbsp;&nbsp; g<sub>centro</sub> = (1 − ε) f,&nbsp; g<sub>vizinho</sub> = (ε/4) f,&nbsp; g<sub>isca</sub> = 0,<span class="n">(3)</span></div>
+<p>com C o conjunto causal. <b>Lema (oráculo).</b> Para um modelo aditivo F(x) = Σ g<sub>k</sub>(x<sub>k</sub>), o valor de Shapley intervencional, com variáveis ausentes amostradas de um conjunto de fundo D, é φ*<sub>k</sub>(x) = g<sub>k</sub>(x<sub>k</sub>) − E<sub>D</sub>[g<sub>k</sub>(X<sub>k</sub>)]. <i>Prova.</i> A função valor de uma coalizão S é v(S) = Σ<sub>k∈S</sub> g<sub>k</sub>(x<sub>k</sub>) + Σ<sub>k∉S</sub> E[g<sub>k</sub>]. Incluir k em qualquer S soma sempre g<sub>k</sub>(x<sub>k</sub>) − E[g<sub>k</sub>], independente de S; como a contribuição marginal não depende da coalizão, a média de Shapley é esse valor. Para as iscas, g<sub>k</sub> = 0, logo φ* = 0. ∎</p>
+<p>O oráculo φ* é, portanto, a explicação que a física daria, e o SHAP de um modelo treinado pode ser comparado a ele. A razão esperada entre as relevâncias do centro e de um vizinho é aproximadamente 4(1 − ε)/ε. Uma variável de “acaso” é a relevância de um explicador que espalha |φ| por igual: 5/18 ≈ 0,28.</p>
+
+<h2>3. Interpretação física</h2>
+<p>Cada parâmetro tem leitura física direta. O ρ mede a instabilidade local (λ cresce com ρ) e ε mede o quanto um sítio “ouve” os vizinhos: em ε = 0 as variáveis vizinhas deixam de ser causais, e em ε grande a rede sincroniza partes do domínio (Figura 1 do notebook). A expectativa física para uma boa explicação é dupla: (a) <i>quais</i> variáveis importam (conjunto causal) e (b) <i>como</i> importam (a forma de f, uma parábola com derivada que troca de sinal em u = 1/2, e os pesos 1 − ε e ε/4). Esses dois níveis, “quem” e “como”, organizam as métricas da seção seguinte.</p>
+
+<h2>4. Metodologia</h2>
+<p><b>Dados e divisão.</b> Para cada instante t e cada sítio constrói-se uma linha de 18 variáveis e o alvo u(t+1). Treina-se com t ≤ 20 e testa-se com t ≥ 23, deixando dois passos de folga para evitar vazamento temporal. O treino usa 40 000 linhas amostradas; o fundo do SHAP, 50 linhas; explicam-se 300 pontos de teste por caso.</p>
+<p><b>Modelos.</b> Principal: XGBoost (200 árvores, profundidade 6, taxa 0,15, subamostra 0,8) com TreeSHAP intervencional (Lundberg et al., 2020). Comparações: um MLP 64–64 com PermutationSHAP, o LIME e um classificador XGBoost de eventos extremos (u(t+1) acima do percentil 95 do treino). O LIME foi implementado à mão (perturbação gaussiana de σ = 0,05, 400 amostras, kernel exponencial e regressão Ridge ponderada), porque o pacote <code>lime</code> não instalou; seus coeficientes aproximam o gradiente local, que se compara ao Jacobiano verdadeiro, (1 − ε) ρ (1 − 2u) no centro e (ε/4) ρ (1 − 2u) nos vizinhos. Só se interpretam modelos com R² de teste ≥ 0,9.</p>
+<p><b>Métricas.</b> (i) <i>RMA</i>: fração de Σ|φ| que cai nas 5 variáveis causais (ideal 1, acaso 0,28). (ii) <i>Pointing game</i>: fração dos pontos em que a variável de maior |φ| é causal. (iii) Correlação de Pearson, ponto a ponto, entre SHAP e oráculo. (iv) Erro relativo ‖φ − φ*‖/‖φ*‖. (v) Fração da relevância nas iscas de t − 1. (vi) Razão centro/vizinho do SHAP dividida pela do oráculo (1 = perfeito).</p>
+<p><b>Desenho experimental.</b> Grade ρ ∈ {3,6; 3,8; 3,9; 4,0} × ε ∈ {0,05; 0,1; 0,3; 0,4}, com 3 sementes no piloto e 5 na réplica. A semente muda a condição inicial, a subamostragem e o treino. <b>Controles nulos:</b> (a) ε = 0, em que os vizinhos não são causais e o SHAP deveria zerá-los; (b) alvo embaralhado, em que o modelo não aprende e a RMA deveria cair ao acaso.</p>
+<p><b>Validação e uso de IA.</b> Parte do código e deste texto foi elaborada com apoio de um assistente de IA, e por isso a validação foi explícita: o repositório tem 35 testes (pytest) que verificam λ = ln 2 em ρ = 4, a estabilidade linear, o lema do oráculo por força bruta em um caso pequeno e a ausência de vazamento temporal. O oráculo reproduz a dinâmica com erro de 2×10<sup>−16</sup>. Todas as tabelas e números das figuras e da página interativa são gerados a partir dos arquivos CSV de resultados, sem digitação manual, com sementes fixas (código em <code>projeto_final_rq8/</code>; execução em cerca de 2 minutos em 2 núcleos).</p>
+
+<h2>5. Resultados</h2>
+<h3>5.1 Quais variáveis: o SHAP encontra o conjunto causal quando ρ ≥ 3,8</h3>
+<p>Em todos os casos o modelo prevê quase perfeitamente (R² de teste de 0,9992 a 1,0000). A Tabela 1 mostra a RMA. Para ρ ≥ 3,8, as médias por célula ficam entre 0,89 e 0,98 no piloto e entre 0,885 e 0,982 na réplica, muito acima do acaso (0,28); o pointing game chega a 0,95–1,00 e a correlação com o oráculo é de 0,94 a 1,00. A Figura 1 compara a relevância média na janela 3×3: o SHAP concentra a relevância no centro e na cruz, e a de t − 1 é próxima de zero.</p>
+<table><caption><b>Tabela 1.</b> RMA (média ± desvio) por (ρ, ε). Piloto com 3 sementes; entre parênteses, a média da réplica com 5 sementes. Acaso = 0,28.</caption>
+<tr><th>ρ \ ε</th><th>0,05</th><th>0,1</th><th>0,3</th><th>0,4</th></tr>
+<tr><td><b>3,6</b></td><td>0,931 ± 0,008 (0,930)</td><td><b>0,758 ± 0,276</b> (0,838)</td><td>0,805 ± 0,120 (0,842)</td><td><b>0,628 ± 0,168</b> (0,664)</td></tr>
+<tr><td><b>3,8</b></td><td>0,893 ± 0,026 (0,885)</td><td>0,932 ± 0,009 (0,931)</td><td>0,927 ± 0,005 (0,924)</td><td>0,897 ± 0,004 (0,895)</td></tr>
+<tr><td><b>3,9</b></td><td>0,891 ± 0,011 (0,891)</td><td>0,923 ± 0,005 (0,926)</td><td>0,922 ± 0,005 (0,923)</td><td>0,907 ± 0,006 (0,907)</td></tr>
+<tr><td><b>4,0</b></td><td>0,981 ± 0,003 (0,982)</td><td>0,941 ± 0,006 (0,944)</td><td>0,940 ± 0,005 (0,939)</td><td>0,934 ± 0,005 (0,932)</td></tr>
+</table>
+<div class="row">
+<figure><img src="../../../projeto_final_rq8/figuras/fig2_mapa3x3_shap_vs_oraculo.png"><figcaption><b>Figura 1.</b> Relevância média |φ| na janela 3×3 (ρ = 3,9; ε = 0,3). Em cima, SHAP do XGBoost; embaixo, oráculo exato. Só o centro e a cruz em t são causais.</figcaption></figure>
+<figure><img src="../../../projeto_final_rq8/figuras/fig6_controle_nulo_eps0.png"><figcaption><b>Figura 2.</b> Controle nulo. Fração da relevância nos 4 vizinhos com ε = 0,3 (vizinhos causais) e com ε = 0 (não causais): desligar o acoplamento zera a atribuição.</figcaption></figure>
+</div>
+
+<h3>5.2 Como importam: o SHAP recupera a parábola do mapa logístico</h3>
+<p>A contribuição SHAP do sítio central, desenhada contra o valor u do próprio sítio, acompanha a parábola do oráculo, φ*(u) = (1 − ε)[f(u) − E f] (Figura 3). A correlação com f(u) é de 0,996, 0,996, 0,997 e 0,998 para ρ = 3,6; 3,8; 3,9 e 4,0. O modelo nunca viu a equação, só pares de entrada e saída, e mesmo assim a atribuição reproduz a forma funcional do mapa, com um pequeno deslocamento para cima. O LIME recupera a derivada: a correlação entre o coeficiente do centro e a derivada verdadeira é de 0,984 a 0,994 com o XGBoost e de 0,978 a 0,986 com o MLP, inclusive com a troca de sinal em u = 1/2 (Figura 5).</p>
+<figure><img src="../../../projeto_final_rq8/figuras/fig5_dependencia_parabola.png" style="width:100%"><figcaption><b>Figura 3.</b> Contribuição SHAP × valor de u (ε = 0,3; 300 pontos de teste; semente 0). A linha é o oráculo. Em cima, o sítio central; embaixo, um vizinho: a curva existe, mas é achatada.</figcaption></figure>
+
+<h3>5.3 O SHAP subestima o acoplamento</h3>
+<p>Nos vizinhos a curva é mais fraca que a do oráculo (Figura 3, embaixo). Em termos da razão centro/vizinho, o SHAP fica de 1,1 a 2,6 vezes acima da física para ρ ≥ 3,8, e até 5,9 vezes em ρ = 3,6; o efeito cresce com ε (Figura 4). No caso de referência (ρ = 3,9; ε = 0,3) a física dá 9,5 e o SHAP dá 20,4. Isso foi classificado como <i>sugerido</i>, e não demonstrado.</p>
+<div class="row">
+<figure><img src="../../../projeto_final_rq8/figuras/fig4_razao_centro_vizinho.png"><figcaption><b>Figura 4.</b> Razão centro/vizinho: SHAP (pontos) contra o oráculo (linhas) e a aproximação 4(1 − ε)/ε. Os pontos ficam acima das linhas.</figcaption></figure>
+<figure><img src="../../../projeto_final_rq8/figuras/fig7_lime_vs_jacobiano.png"><figcaption><b>Figura 5.</b> LIME (XGBoost): coeficiente do centro contra o Jacobiano verdadeiro (1 − ε) ρ (1 − 2u). A troca de sinal em u = 1/2 é recuperada.</figcaption></figure>
+</div>
+
+<h3>5.4 Onde a explicação falha</h3>
+<p>Em ρ = 3,6 (caos de duas bandas) e ε ≥ 0,1, o modelo continua com R² ≥ 0,9999, mas a RMA oscila entre 0,44 e 0,96 conforme a semente (réplica de 5 sementes), e o desvio é de até 0,28 (Tabela 1, Figura 6). Dois modelos igualmente precisos dão explicações diferentes. Em ρ = 3,6 com ε = 0,05, o RMA é estável (0,93), então a falha depende também do acoplamento.</p>
+<figure><img src="../../../projeto_final_rq8/figuras/fig3_concordancia_vs_eps.png" style="width:100%"><figcaption><b>Figura 6.</b> Concordância SHAP × física em função de ε (média ± desvio, 3 sementes): RMA, correlação com o oráculo e erro relativo. A curva azul (ρ = 3,6) se afasta das demais e tem barras de erro grandes.</figcaption></figure>
+<p><b>Outros modelos.</b> No caso de referência, o MLP põe de 21% a 34% da relevância nas iscas de t − 1, contra cerca de 7% do XGBoost. O classificador de eventos extremos tem AUC ≥ 0,9987, e mesmo assim coloca de 18% a 41% da relevância em t − 1. Um R² alto, ou uma AUC alta, não garante uma explicação física.</p>
+<p><b>Controles.</b> Com ε = 0, os vizinhos recebem no máximo 0,2% da relevância; com ε = 0,3 recebem de 6% a 24% (Figura 2). Com o alvo embaralhado, a RMA é de 0,27 a 0,29, igual ao acaso. O método, portanto, não inventa estrutura.</p>
+<p><b>Redundância das iscas (exploratório).</b> Para investigar a falha em ρ = 3,6, testei se as iscas, sozinhas, já preveem o alvo (um atalho). O resultado é inconclusivo: com apenas as iscas o XGBoost atinge R² ≥ 0,995 em todos os 80 casos, então a medida satura, e a correlação de Spearman entre a razão de erros iscas/causais e a relevância em t − 1 é de −0,45, fraca para afirmar causa.</p>
+
+<h2>6. Discussão</h2>
+<p><b>O que foi demonstrado.</b> Num sistema aditivo com oráculo exato, com modelo preciso e regime caótico forte (ρ ≥ 3,8), o SHAP intervencional recupera o conjunto causal (RMA de 0,89 a 0,98 contra 0,28 ao acaso) e a forma funcional do termo do centro (parábola, correlação ≥ 0,996); o LIME recupera a derivada local; os controles nulos se comportam como esperado.</p>
+<p><b>O que é sugerido.</b> O SHAP subestima o acoplamento (de 1,1 a 2,6 vezes); em ρ = 3,6 a explicação passa a refletir o atalho do modelo e muda entre sementes; MLP e classificação herdam mais relevância espúria. Uma hipótese plausível para o primeiro ponto é que termos pequenos, como o ε/4 de cada vizinho, são aproximados de forma achatada pelas árvores; não testei essa hipótese.</p>
+<p><b>Relação com a estrutura matemática.</b> A forma aditiva dada pela equação (1) tornou possível o oráculo e prever o que esperar. A análise de estabilidade (seções 2.2 e 2.3) dá o contexto: ρ = 3,6 está na janela de duas bandas, com λ pequeno, onde a dinâmica de cada sítio é a menos “caótica” da grade, e é justamente o regime em que a explicação deixa de ser estável. Não estabeleci uma relação causal entre λ e a RMA; é uma pergunta aberta.</p>
+
+<h2>7. Limitações e o que permanece em aberto</h2>
+<p><b>Limitações.</b> (i) Poucas sementes (3 no piloto e 5 na réplica) e 300 pontos explicados por caso. (ii) Hiperparâmetros fixos, sem busca. (iii) LIME feito à mão, com σ escolhido manualmente; MLP e LIME avaliados só no caso de referência (ρ = 3,9; ε = 0,3). (iv) Os regimes foram identificados por inspeção e pelos descritores d<sub>1</sub> e d<sub>2</sub>, e não por uma medida formal. (v) O oráculo exato só vale para modelos aditivos; em sistemas não aditivos, como a equação de Ginzburg-Landau complexa, ele não existe. (vi) O modelo prevê um único sítio; a generalização para a previsão do campo inteiro não foi testada.</p>
+<p><b>O que permanece em aberto.</b> (a) Medir o expoente de Lyapunov da rede inteira e relacioná-lo com a RMA. (b) SHAP condicional, para ver se a falha desaparece ou piora. (c) Varrer ρ dentro da janela de duas bandas para achar o limiar da falha. (d) Incluir atraso τ e outros sistemas (Ginzburg-Landau). (e) Dados reais, como o índice Dst com a equação de Burton, onde não há oráculo exato e a comparação seria com um modelo de referência aproximado.</p>
+
+<h2>8. Conclusões</h2>
+<p>O curso pergunta o que se pode aprender sobre o problema físico a partir da sua estrutura matemática e o que a computação acrescenta. A estrutura matemática, uma soma de termos separáveis em uma rede de mapas acoplados, forneceu o gabarito exato e disse de antemão o que esperar do SHAP. A computação acrescentou o que a matemática sozinha não diz: o SHAP de fato recupera a física, tanto o conjunto causal quanto a forma da dependência, em regimes caóticos fortes, mas subestima o acoplamento e falha de modo silencioso em certos regimes (ρ = 3,6) e em certos modelos (rede neural, eventos extremos), mesmo quando o R² é praticamente 1. A lição prática é que uma atribuição só deve ser lida como física quando há um gabarito, uma equação ou um controle nulo que permita validá-la. Estes resultados valem para este sistema aditivo e para as condições testadas, e não devem ser generalizados sem novos testes.</p>
+
+<h2>Referências</h2>
+<p class="ref">Chen, T.; Guestrin, C. XGBoost: a scalable tree boosting system. <i>Proc. 22nd ACM SIGKDD</i>, 2016.</p>
+<p class="ref">Kaneko, K. Period-doubling of kink-antikink patterns, quasiperiodicity in antiferro-like structures and spatial intermittency in coupled logistic lattice. <i>Progress of Theoretical Physics</i> 72, 480–486, 1984.</p>
+<p class="ref">Kaneko, K. (ed.). <i>Theory and Applications of Coupled Map Lattices</i>. Wiley, 1993.</p>
+<p class="ref">Lundberg, S. M.; Lee, S.-I. A unified approach to interpreting model predictions. <i>Advances in Neural Information Processing Systems</i> 30, 2017.</p>
+<p class="ref">Lundberg, S. M. et al. From local explanations to global understanding with explainable AI for trees. <i>Nature Machine Intelligence</i> 2, 56–67, 2020.</p>
+<p class="ref">Ribeiro, M. T.; Singh, S.; Guestrin, C. “Why should I trust you?” Explaining the predictions of any classifier. <i>Proc. 22nd ACM SIGKDD</i>, 2016.</p>
+<p class="ref">Shapley, L. S. A value for n-person games. <i>Contributions to the Theory of Games II</i>, 1953.</p>
+<p class="ref">Sundararajan, M.; Najmi, A. The many Shapley values for model explanation. <i>Proc. 37th ICML</i>, 2020.</p>
+<p class="ref">Rosa, R. R.; Hey, H. <i>CAP-422 Mathematical Physics: a modern and computational approach (2026)</i>: <i>Rationale</i> e material dos Tópicos 2 e 3. INPE, 2026.</p>
+<p class="ref">Material computacional: repositório do projeto, pasta <code>projeto_final_rq8/</code> (código, testes, resultados em CSV, figuras e notebook <code>rq8_cml_shap.ipynb</code>), e página interativa em <code>docs/rq8/index.html</code>.</p>
+</body></html>
